@@ -369,6 +369,20 @@ function __norns_tick()
     end
   end
 end
+-- Lecture web des reglages du script : globaux, sinon upvalues de redraw (page, splash... sont locaux).
+function __emu_get(name)
+  local v = rawget(_G, name)
+  if v ~= nil then return v end
+  local fn = rawget(_G, "redraw")
+  if type(fn) ~= "function" or not debug.getupvalue then return nil end
+  local i = 1
+  while true do
+    local n, u = debug.getupvalue(fn, i)
+    if not n then return nil end
+    if n == name then return u end
+    i = i + 1
+  end
+end
 function __norns_call(fname, a, b)
   local f = _G[fname]
   if type(f) ~= "function" then return end

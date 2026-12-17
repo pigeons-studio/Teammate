@@ -47,7 +47,10 @@
   .key:hover { border-color:var(--w); }
   .key.down { background:var(--c); border:2px solid var(--c); }
   .lbl { position:absolute; transform:translate(-50%,0); }
-  #hint { max-width:100%; }
+  .cap-id, .cap-role { position:absolute; left:50%; transform:translateX(-50%); pointer-events:none; z-index:2; }
+  .cap-id { top:calc(100% + 4px); }
+  .cap-role { bottom:calc(100% + 4px); }
+  #roles, #hint { max-width:100%; }
   #boot { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; background:rgba(0,0,0,.86); z-index:5; }
   #boot button { padding:14px 18px; }
   #con { width:min(1100px,100%); height:110px; overflow-y:auto; border:1.5px dashed #222; padding:6px 8px; font:11px ui-monospace,Consolas,monospace; color:#6d6d6d; white-space:pre-wrap; }
@@ -65,14 +68,15 @@
     <div id="dev">
       <div id="scrbox"><canvas id="scr" width="1024" height="512"></canvas></div>
       <div id="ctl">
-        <div class="key" id="k1" style="left:22%;top:16%"></div>
-        <div class="knob" id="e1" style="left:62%;top:16%"><i></i></div>
-        <div class="knob" id="e2" style="left:30%;top:58%"><i></i></div>
-        <div class="knob" id="e3" style="left:74%;top:58%"><i></i></div>
-        <div class="key" id="k2" style="left:30%;top:88%"></div>
-        <div class="key" id="k3" style="left:74%;top:88%"></div>
+        <div class="key" id="k1" style="left:22%;top:22%"><canvas class="cap-role"></canvas><canvas class="cap-id"></canvas></div>
+        <div class="knob" id="e1" style="left:62%;top:22%"><i></i><canvas class="cap-role"></canvas><canvas class="cap-id"></canvas></div>
+        <div class="knob" id="e2" style="left:30%;top:54%"><i></i><canvas class="cap-role"></canvas><canvas class="cap-id"></canvas></div>
+        <div class="knob" id="e3" style="left:74%;top:54%"><i></i><canvas class="cap-role"></canvas><canvas class="cap-id"></canvas></div>
+        <div class="key" id="k2" style="left:30%;top:84%"><canvas class="cap-role"></canvas><canvas class="cap-id"></canvas></div>
+        <div class="key" id="k3" style="left:74%;top:84%"><canvas class="cap-role"></canvas><canvas class="cap-id"></canvas></div>
       </div>
     </div>
+    <canvas class="tx" id="roles"></canvas>
     <canvas class="tx" id="hint"></canvas>
     <div id="con"></div>
     <div id="boot">
@@ -681,6 +685,113 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
   }
   const T0 = performance.now()
   let tempo = 120
+  // ================================================================ LEGENDE DES CONTROLES (web seulement)
+  // Les noms K1..E3 sont peints sur les cercles. La ligne sous l'appareil dit le role
+  // du moment : cas fixes (demarrage, hub, sortir) puis les libelles deja dessines par le script.
+  const ROLE_KEYS = ['k1', 'e1', 'e2', 'e3', 'k2', 'k3']
+  // Repli la ou l'ecran agit sans nommer le controle. N'ecrase jamais un libelle lu a l'ecran.
+  const ROLE_FILL = {
+    13: { e2: 'BPM', e3: 'GAMME' },
+    14: { e2: 'CANAL', e3: 'STYLE', k2: 'EVO', k3: 'ON' },
+    15: { e2: 'BREAK', e3: 'OCTAVE' },
+    16: { e2: 'DEVICE', e3: 'CANAL', k2: 'MONO/POLY', k3: 'ROUTE' },
+    17: { e2: 'MASSE', e3: 'TEMPO' },
+    18: { e2: 'GAMME', e3: 'OCTAVE', k2: 'DENSITE', k3: 'ON' }
+  }
+  let roleBits = []
+  function paintCaps (roles) {
+    for (const k of ROLE_KEYS) {
+      const el = $(k)
+      paintTx(el.querySelector('.cap-id'), k.toUpperCase(), 'g', 1.2)
+      const role = roles && roles[k]
+      const rc = el.querySelector('.cap-role')
+      if (role && role !== '—') { rc.style.display = ''; paintTx(rc, role, 'c', 1.2) }
+      else rc.style.display = 'none'
+    }
+  }
+  function luaRead (state) {
+    const t = lua.lua_type(state, -1)
+    let v = null
+    if (t === lua.LUA_TBOOLEAN) v = !!lua.lua_toboolean(state, -1)
+    else if (t === lua.LUA_TNUMBER) v = lua.lua_tonumber(state, -1)
+    else if (t === lua.LUA_TSTRING) v = lua.lua_tojsstring(state, -1)
+    lua.lua_pop(state, 1)
+    return v
+  }
+  function luaGlob (state, name) {
+    if (!state) return null
+    lua.lua_getglobal(state, ls('__emu_get'))
+    if (lua.lua_type(state, -1) === lua.LUA_TFUNCTION) {
+      lua.lua_pushstring(state, ls(name))
+      if (lua.lua_pcall(state, 1, 1, 0) !== lua.LUA_OK) { lua.lua_pop(state, 1); return null }
+      return luaRead(state)
+    }
+    lua.lua_pop(state, 1)
+    lua.lua_getglobal(state, ls(name))
+    return luaRead(state)
+  }
+  function tidyRole (s) {
+    s = String(s || '').replace(/[()[\]]/g, ' ')
+    s = s.replace(/^[\s:=/·.\-]+/, '').replace(/[\s:=/·.\-]+$/, '').replace(/\s+/g, ' ').trim()
+    s = s.replace(/^[~+]?\d+(?:[.,]\d+)?(?:%|ms|s)?\s+/i, '')
+    s = s.replace(/\s+[~+]?\d+(?:[.,]\d+)?(?:%|ms|s|x)?$/i, '')
+    s = s.replace(/\s+/g, ' ').trim()
+    if (!s || /^[ek][123]$/i.test(s) || /^[~+]?\d+(?:[.,]\d+)?(?:%|ms|s|x)?$/i.test(s)) return ''
+    if (s.length > 14) {
+      const cut = s.slice(0, 14), sp = cut.lastIndexOf(' ')
+      s = (sp > 4 ? cut.slice(0, sp) : cut).trim()
+    }
+    return s.toUpperCase()
+  }
+  function parseRoleBits (bits) {
+    const roles = {}, extra = {}
+    const re = /([EK])([123])(?:\+([EK])([123]))?/gi
+    for (const raw of bits) {
+      const s = String(raw)
+      re.lastIndex = 0
+      const hits = []
+      let m
+      while ((m = re.exec(s))) hits.push({ i: m.index, a: (m[1] + m[2]).toLowerCase(), b: m[3] ? (m[3] + m[4]).toLowerCase() : null, end: re.lastIndex })
+      hits.forEach((h, n) => {
+        const next = hits[n + 1] ? hits[n + 1].i : s.length
+        let phrase = tidyRole(s.slice(h.end, next))
+        if (!phrase) phrase = tidyRole(s.slice(n ? hits[n - 1].end : 0, h.i))
+        if (!phrase) return
+        if (h.b) extra[h.b] = phrase
+        else roles[h.a] = phrase
+      })
+    }
+    for (const [k, v] of Object.entries(extra)) roles[k] = roles[k] ? roles[k] + ' / +' + v : '+' + v
+    return roles
+  }
+  function currentRoles (state) {
+    state = state || L
+    const dash = () => ({ k1: '—', e1: '—', e2: '—', e3: '—', k2: '—', k3: '—' })
+    if (!state || luaGlob(state, 'splash_active')) return dash()
+    if (luaGlob(state, 'boot_choose')) return { k1: '—', e1: '—', e2: '—', e3: '—', k2: 'RECHERCHE', k3: 'PERFORMANCE' }
+    if (luaGlob(state, 'nav_exit')) return { k1: '—', e1: 'PAGES', e2: 'CHOISIR', e3: 'CHOISIR', k2: 'RESTER', k3: 'OK' }
+    const page = luaGlob(state, 'page') | 0
+    if (page === 27) return { k1: 'FREEZE', e1: 'CURSEUR', e2: '—', e3: 'ENTRER', k2: 'ARMER', k3: 'ENTRER' }
+    const got = parseRoleBits(roleBits)
+    const fill = ROLE_FILL[page] || {}
+    for (const k of ROLE_KEYS) if (!got[k] && fill[k]) got[k] = fill[k]
+    if (!got.e1) got.e1 = 'PAGES'
+    const r = dash()
+    for (const k of ROLE_KEYS) if (got[k]) r[k] = got[k]
+    return r
+  }
+  function paintRoleLine (state) {
+    const r = currentRoles(state)
+    paintCaps(r)
+    const line = ROLE_KEYS.map(k => k.toUpperCase() + ' ' + r[k]).join(' · ')
+    const el = $('roles')
+    const max = Math.max(280, ($('stage').clientWidth || 640) - 36)
+    let p = 1.45
+    while (p > 1.05 && textW(line, p) > max) p = Math.round((p - 0.1) * 10) / 10
+    paintTx(el, line, 'gl', p)
+  }
+  function noteRole (s) { if (s && /[EK][123]/i.test(s)) roleBits.push(s) }
+
   function luaInit () {
     L = lauxlib.luaL_newstate()
     lualib.luaL_openlibs(L)
@@ -705,7 +816,7 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
     lua.lua_setglobal(L, ls('_JS'))
     // ---- screen : directement en JS (rapide)
     lua.lua_newtable(L)
-    reg('clear', l => { g.fillStyle = '#000'; g.fillRect(0, 0, SW, SH); g.beginPath(); g.fillStyle = g.strokeStyle = LV[S.lvl]; return 0 })
+    reg('clear', l => { roleBits = []; g.fillStyle = '#000'; g.fillRect(0, 0, SW, SH); g.beginPath(); g.fillStyle = g.strokeStyle = LV[S.lvl]; return 0 })
     reg('level', l => { S.lvl = Math.max(0, Math.min(15, Math.round(num(l, 1, 15)))); g.fillStyle = g.strokeStyle = LV[S.lvl]; return 0 })
     reg('move', l => { S.x = num(l, 1, 0); S.y = num(l, 2, 0); g.moveTo(S.x, S.y); return 0 })
     reg('move_rel', l => { S.x += num(l, 1, 0); S.y += num(l, 2, 0); g.moveTo(S.x, S.y); return 0 })
@@ -724,11 +835,11 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
     reg('font_size', l => { S.fs = num(l, 1, 8); return 0 })
     reg('aa', l => { S.aa = num(l, 1, 0); return 0 })
     reg('save', l => { g.save(); return 0 }); reg('restore', l => { g.restore(); return 0 })
-    reg('text', l => { S.x = txtDraw(str(l, 1), S.x, S.y); g.moveTo(S.x, S.y); return 0 })
-    reg('text_right', l => { const s = str(l, 1); txtDraw(s, S.x - txtW(s), S.y); return 0 })
-    reg('text_center', l => { const s = str(l, 1); txtDraw(s, S.x - txtW(s) / 2, S.y); return 0 })
+    reg('text', l => { const s = str(l, 1); noteRole(s); S.x = txtDraw(s, S.x, S.y); g.moveTo(S.x, S.y); return 0 })
+    reg('text_right', l => { const s = str(l, 1); noteRole(s); txtDraw(s, S.x - txtW(s), S.y); return 0 })
+    reg('text_center', l => { const s = str(l, 1); noteRole(s); txtDraw(s, S.x - txtW(s) / 2, S.y); return 0 })
     reg('text_extents', l => { lua.lua_pushnumber(l, txtW(str(l, 1))); lua.lua_pushnumber(l, 5 * fscale()); return 2 })
-    reg('update', l => { blit(); return 0 })
+    reg('update', l => { blit(); paintRoleLine(l); return 0 })
     lua.lua_setglobal(L, ls('screen'))
     // ---- runtime norns (Lua) puis le script
     if (!runChunk(LUA_SRC.__shim, '@norns_virtuel.lua')) return false
@@ -971,6 +1082,8 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
     paintTx($('status2'), `${micOK ? 'MICRO OK' : 'SANS MICRO'} · ${nodeOK ? 'SOFTCUT OK' : 'SANS SOFTCUT'}${nodeOK === 'script' ? '*' : ''} · ${mports.length} MIDI`, 'gl', 1.5)
   }
   paintTx($('t_sig'), '{E0E8:g}{E188:g}{E189:g} PIGEONS STUDIO · NSDOS', 'g', 1.6)
+  paintRoleLine()
+  window.addEventListener('resize', paintRoleLine)
   paintTx($('hint'), '{E073:o} 1 2 3 = K1 K2 K3 · <- -> = E1 · Q W = E2 · A S = E3 · GARDE CET ONGLET AU PREMIER PLAN', 'gl', 1.5)
   document.querySelectorAll('canvas.tx[data-s]').forEach(el => paintTx(el, el.dataset.s, el.dataset.s.startsWith('#') ? 'gl' : null))
   document.querySelectorAll('button[data-l]').forEach(b => paintBtn(b))
@@ -988,6 +1101,7 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
   requestAnimationFrame(frame)
   // acces de diagnostic (console du navigateur) : TEAMMATE_EMU.lua("print(count)")
   window.TEAMMATE_EMU = { get amp () { return A.amp }, get out () { return outPeak },
+    roles () { return currentRoles() },
     lua (code) { if (!L) return 'eteint'; if (lauxlib.luaL_loadstring(L, to_luastring(code)) !== lua.LUA_OK || lua.lua_pcall(L, 0, 1, 0) !== lua.LUA_OK) { const e = lua.lua_tojsstring(L, -1); lua.lua_pop(L, 1); return 'ERR ' + e }
       const r = lua.lua_type(L, -1) === lua.LUA_TNIL ? null : lua.lua_tojsstring(L, -1); lua.lua_pop(L, 1); scFlush(); return r } }
 

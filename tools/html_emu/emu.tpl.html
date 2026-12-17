@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <title>TEAMMATE.POTO السمت — norns virtuel</title>
@@ -66,6 +66,39 @@
   .bank .top { display:flex; align-items:center; gap:8px; justify-content:space-between; }
   .bank .row { margin-top:6px; }
   #filein, #srcin { display:none; }
+
+  /* iPhone à l'horizontale : le norns remplit le premier écran, le panneau est en dessous */
+  @media (orientation: landscape) and (max-height: 520px) {
+    html, body { overflow:auto; height:auto; min-height:100%; }
+    #app { flex-direction:column; height:auto; }
+    #stage {
+      display:grid; grid-template-rows:100svh auto auto; height:auto; width:100%;
+      padding:0; gap:10px; align-items:stretch; justify-content:stretch;
+    }
+    #dev {
+      width:100%; height:100%; max-height:100svh; aspect-ratio:auto; border-radius:0;
+      align-items:stretch;
+      padding:
+        max(8px, env(safe-area-inset-top))
+        max(10px, env(safe-area-inset-right))
+        max(8px, env(safe-area-inset-bottom))
+        max(10px, env(safe-area-inset-left));
+    }
+    #scrbox { align-self:center; max-height:100%; min-height:0; }
+    #hint { display:none; }
+    #roles { justify-self:center; max-width:calc(100vw - 24px); }
+    #con {
+      width:auto; height:88px;
+      padding-left:max(12px, env(safe-area-inset-left));
+      padding-right:max(12px, env(safe-area-inset-right));
+    }
+    #panel {
+      width:auto; border-left:none; border-top:2px dashed #2a2a2a;
+      padding-left:max(14px, env(safe-area-inset-left));
+      padding-right:max(14px, env(safe-area-inset-right));
+    }
+    #boot { top:0; left:0; right:0; bottom:auto; height:100svh; }
+  }
 </style>
 </head>
 <body>
@@ -118,8 +151,6 @@
     <div class="gap"></div><canvas class="tx" id="outmeter"></canvas>
 
     <div class="sec"><canvas class="tx" data-s="# {E11C} BANQUES DE SONS #"></canvas></div>
-    <canvas class="tx" data-s="{E073:o} IMPORTER = TES SONS -> 48 GRAINS" data-c="gl" data-p="1.5"></canvas><div style="height:5px"></div>
-    <canvas class="tx" data-s="{E122:o} CHARGER = DANS LE CORPUS (P.48)" data-c="gl" data-p="1.5"></canvas>
     <div id="banks"></div>
     <input type="file" id="filein" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aif,.aiff" multiple>
 
@@ -131,10 +162,6 @@
     <canvas class="tx" data-s="{E0B3:o} <- -> = E1 · Q W = E2 · A S = E3" data-c="gl" data-p="1.6"></canvas><div class="gap"></div>
     <canvas class="tx" data-s="{E099:o} MOLETTE / GLISSER SUR UN BOUTON = E" data-c="gl" data-p="1.6"></canvas><div class="gap"></div>
     <canvas class="tx" data-s="{E096:o} K2+K3 = CHOIX RECHERCHE / PERFORMANCE" data-c="gl" data-p="1.6"></canvas>
-
-    <div class="sec"><canvas class="tx" data-s="# {E0E3} SANS MATÉRIEL ICI #"></canvas></div>
-    <canvas class="tx" data-s="WIFI · T-DECK/LORA · TRIPODES SAMT" data-c="g" data-p="1.5"></canvas><div style="height:5px"></div>
-    <canvas class="tx" data-s="MOLETTE · CREW · OSC OUT : PAGES MUETTES" data-c="g" data-p="1.5"></canvas>
     <div class="gap"></div><div class="gap"></div>
     <button id="wipe" class="mini" data-l="{E124} TOUT EFFACER (RÉGLAGES + BANQUES)"></button>
   </div>
@@ -533,7 +560,7 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
     midiScan()
     if (!navigator.requestMIDIAccess) return
     try { midiAcc = await navigator.requestMIDIAccess({ sysex: false }); midiAcc.onstatechange = midiScan; midiScan() }
-    catch (e) { clog('MIDI materiel indisponible (' + (e && e.name || e) + ') : le SYNTH NAVIGATEUR reste branche', 'e') }
+    catch (e) { clog('MIDI : ' + (e && e.name || e), 'e') }
   }
   function midiScan () {
     const names = []
@@ -1044,7 +1071,6 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
     const lines = mports.map((p, i) => [`D${i + 1} · ${p.name}${p.synth ? '' : p.out ? '' : ' (ENTREE)'}`, p.synth ? 'c' : 'w'])
     if (!navigator.requestMIDIAccess) lines.push(['PAS DE MIDI MATERIEL ICI (CHROME / EDGE)', 'g'])
     else if (!midiAcc) lines.push(['MIDI MATERIEL : AUTORISATION ?', 'g'])
-    lines.push(['{E122:o} PAGES ROUTE : COCHE LE DEVICE', 'gl'])
     for (const [s, col] of lines) { const c = document.createElement('canvas'); c.className = 'tx'; box.appendChild(c); paintTx(c, s, col, 1.6); const gp = document.createElement('div'); gp.style.height = '5px'; box.appendChild(gp) }
   }
   $('ingain').oninput = e => { const v = +e.target.value; if (inGain) inGain.gain.setTargetAtTime(0.5 * v, ac.currentTime, 0.02); paintTx($('ingv'), 'X' + v.toFixed(2), 'w', 1.8) }
@@ -1090,7 +1116,7 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
   paintTx($('t_sig'), '{E0E8:g}{E188:g}{E189:g} PIGEONS STUDIO · NSDOS', 'g', 1.6)
   paintRoleLine()
   window.addEventListener('resize', paintRoleLine)
-  paintTx($('hint'), '{E073:o} 1 2 3 = K1 K2 K3 · <- -> = E1 · Q W = E2 · A S = E3 · GARDE CET ONGLET AU PREMIER PLAN', 'gl', 1.5)
+  paintTx($('hint'), '{E073:o} 1 2 3 = K1 K2 K3 · <- -> = E1 · Q W = E2 · A S = E3', 'gl', 1.5)
   document.querySelectorAll('canvas.tx[data-s]').forEach(el => paintTx(el, el.dataset.s, el.dataset.s.startsWith('#') ? 'gl' : null))
   document.querySelectorAll('button[data-l]').forEach(b => paintBtn(b))
   paintTx($('ingv'), 'X1.00', 'w', 1.8); paintTx($('volv'), '90 %', 'w', 1.8)
@@ -1121,7 +1147,7 @@ const MAIN_SCRIPT = 'TEAMMATE.POTO';
     setInterval(tick, 4)
     window.addEventListener('pagehide', () => luaCall('cleanup'))
     filesDirty = true
-    clog('norns virtuel pret · le script tourne en vrai (Lua) · tes reglages et banques restent dans ce navigateur', 'p')
+    clog('norns virtuel pret', 'p')
   }
 })()
 </script>
